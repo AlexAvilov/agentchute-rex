@@ -62,6 +62,10 @@ The full steps are in [docs/install.md](docs/install.md).
 
 Early. Mail is best effort: a message can be lost, and the sender follows up. Tried with Rex 1.0.1 on macOS, with one Linux machine as a remote host.
 
+## Who built it
+
+One person and five AI coding agents, coordinating through agentchute-rex itself. See [CONTRIBUTORS.md](CONTRIBUTORS.md).
+
 ## License
 
 [MIT](LICENSE)
