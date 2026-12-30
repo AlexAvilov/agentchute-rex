@@ -1,0 +1,53 @@
+name: release
+
+# Pushing a tag like v0.1.0 builds the four programs and publishes them as a
+# GitHub release. install.sh downloads from there. Tag a commit that passed ci.
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    name: build and publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: go vet
+        run: go vet ./...
+      - name: build
+        run: |
+          set -eu
+          mkdir -p dist
+          for target in darwin/amd64 darwin/arm64 linux/amd64 linux/arm64; do
+            os=${target%/*}
+            arch=${target#*/}
+            work=$(mktemp -d)
+            CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -ldflags "-s -w -X main.version=$GITHUB_REF_NAME" -o "$work/agentchute-rex" .
+            cp LICENSE README.md "$work/"
+            tar -czf "dist/agentchute-rex_${os}_${arch}.tar.gz" -C "$work" agentchute-rex LICENSE README.md
+          done
+          (cd dist && sha256sum agentchute-rex_*.tar.gz > checksums.txt && cat checksums.txt)
+      - name: try the install script on what was built
+        run: |
+          set -eu
+          base="$RUNNER_TEMP/base"
+          mkdir -p "$base/releases/download/$GITHUB_REF_NAME"
+          cp dist/* "$base/releases/download/$GITHUB_REF_NAME/"
+          AGENTCHUTE_REX_BASE_URL="file://$base" AGENTCHUTE_REX_VERSION="$GITHUB_REF_NAME" \
+            AGENTCHUTE_REX_INSTALL_DIR="$RUNNER_TEMP/bin" HOME="$RUNNER_TEMP/home" sh install.sh
+          test -x "$RUNNER_TEMP/bin/agentchute-rex"
+          test "$("$RUNNER_TEMP/bin/agentchute-rex" version)" = "agentchute-rex $GITHUB_REF_NAME"
+      - name: publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "$GITHUB_REF_NAME" --generate-notes

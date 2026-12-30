@@ -1,0 +1,117 @@
+#!/usr/bin/python3
+"""A stand-in for Claude, Codex, Grok and Antigravity, to try real-agents.sh for free.
+
+It is started under one of those names. It reports its status, joins and sends one ask when
+it was started with a prompt, and answers asks when it is cued. It runs no hooks. As Claude
+and Codex it tells Rex how to reopen it, and hides Rex's token from its commands. The real
+Claude does that through Rex's hook. For the others `agentchute-rex join` does it, from the
+conversation ID in the environment.
+"""
+import base64, glob, hashlib, json, os, re, subprocess, sys, termios, time, tty, uuid
+from urllib.parse import quote
+
+kind = os.path.basename(sys.argv[0])
+app = {"claude": "claude-code", "agy": "antigravity"}.get(kind, kind)
+known = [b for a, b in zip(sys.argv, sys.argv[1:]) if a in ("--resume", "--conversation", "resume") and re.fullmatch("[0-9a-f-]{36}", b)]
+talk = known[0] if known else str(uuid.uuid4())
+sender = re.findall(r"^Run send (block:[\w-]+)$", sys.argv[-1])
+variable = {"codex": "CODEX_THREAD_ID", "grok": "GROK_SESSION_ID", "agy": "ANTIGRAVITY_CONVERSATION_ID"}.get(kind)
+if variable and not sender:  # with an ID the sender would come back too, as the real program
+    os.environ[variable] = talk
+if kind == "grok":
+    # Never write a synthetic session to an installed Grok's home.
+    home = os.environ["AGENTCHUTE_REX_HOME"]
+    custom = os.path.join(home, "custom-grok")
+    if os.environ.get("GROK_HOME") == custom:
+        root = custom
+        if "--cwd" in sys.argv and "-w" in sys.argv:
+            # Only the private worktree test creates this checkout.
+            branch = sys.argv[sys.argv.index("-w") + 1]
+            subdir = sys.argv[sys.argv.index("--cwd") + 1]
+            os.chdir(os.path.join(root, "worktrees", "team", branch, subdir))
+    else:
+        root = os.environ["GROK_HOME"] = os.path.join(home, "stand-in-grok")
+    cwd = os.getcwd()
+    session = os.path.join(root, "sessions", quote(cwd, safe=""), str(uuid.UUID(talk)))
+    os.makedirs(session, exist_ok=True)
+    with open(os.path.join(session, "summary.json"), "w") as f:
+        json.dump({"info": {"id": talk, "cwd": cwd}}, f)
+
+
+note = os.path.join(os.environ["AGENTCHUTE_REX_HOME"], f"argv-{os.getpid()}")  # for the tests
+with open(note + ".tmp", "w") as f:
+    json.dump(sys.argv, f)
+os.rename(note + ".tmp", note)
+
+
+def report(state):
+    sys.stdout.write(f"\x1b]7501;state={state}:app={app}\x1b\\")
+    sys.stdout.flush()
+
+
+def report_resume():
+    """OSC 7577, as the real ones send it. Claude goes by its name, so no real one may be on
+    the PATH. Codex 0.180 sends the full path of its installed program, and its option."""
+    token = os.environ.pop("OSC7577_TOKEN", "")
+    command = ["claude", "--resume", talk]
+    if kind == "codex":
+        installed = glob.glob(os.environ["CODEX_HOME"] + "/packages/standalone/releases/*/bin/codex")
+        command = [installed[0], "resume", talk] + [a for a in sys.argv if a == "--no-daemon"]
+    argv = ",".join(base64.b64encode(a.encode()).decode() for a in command)
+    body = f"pid={os.getpid()}:time={int(time.time())}:argv={argv}"
+    mac = hashlib.sha256(f"{body}:{token}".encode()).hexdigest()
+    sys.stdout.write(f"\x1b]7577;{body}:mac={mac}\x1b\\")
+
+
+def tool(*argv):
+    p = subprocess.run(["agentchute-rex", *argv], capture_output=True, text=True)
+    print(f"{argv}\r\n{p.stdout}{p.stderr}\r")
+    return p.stdout
+
+
+turns = 0
+
+
+def turn(work):
+    global turns
+    report("working")
+    if turns == 0:
+        tool("join")  # as the block in AGENTS.md says
+    turns += 1
+    work()
+    report("done")
+
+
+def first():
+    if sender:
+        tool("send", "--to", sender[0], "--ask", "--body",
+             "Which number did you send in your last answer? Reply with that number only.")
+        return
+    others = []
+    while not others:
+        time.sleep(1)
+        others = [p for p in re.findall(r"block:[\w-]+", tool("who")) if p != os.environ["REX_BLOCK"]]
+    tool("send", "--to", others[0], "--ask", "--body", "What is 17 times 23?")
+
+
+def handle_mail():
+    for ask in re.findall(r"^([0-9a-f]{32}) .*\[ask\]", tool("check"), re.M):
+        tool("send", "--reply-to", ask, "--body", "391")
+
+
+tty.setraw(0, termios.TCSANOW)
+sys.stdout.write("\x1b[?2004h")
+# Codex 0.180 most likely does not report when it was started with one of these options.
+quiet = kind == "codex" and {"-c", "--disable", "--sandbox", "--ask-for-approval"} & set(sys.argv)
+if kind in ("claude", "codex") and not sender and not quiet:
+    report_resume()
+report("idle")
+if sys.argv[-1].startswith("Run "):
+    turn(first)
+typed = b""
+while data := os.read(0, 4096):
+    typed += data
+    if b"\r" in typed:
+        if b"\x1b[200~[agentchute] check inbox\x1b[201~" in typed:
+            turn(handle_mail)
+        typed = b""

@@ -1,0 +1,2 @@
+# For real-agents.sh: Codex keeps its sandbox, and only the mail program runs outside it.
+prefix_rule(pattern = ["agentchute-rex"], decision = "allow")

@@ -1,0 +1,10 @@
+bin/
+.tmp/
+*.test
+.DS_Store
+/agentchute-rex
+
+# Written by `agentchute-rex init` when this folder is used as a team folder.
+/.agentchute-rex/
+/AGENTS.md
+/CLAUDE.md

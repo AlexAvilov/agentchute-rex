@@ -1,0 +1,49 @@
+# Install and Daily Use
+
+## Once
+
+1. Put `export PATH="$HOME/.local/bin:$PATH"` in your shell startup file if needed. Open a new Rex shell and install the newest release (or build from this repo with `go build -o ~/.local/bin/agentchute-rex .`).
+   ```sh
+   mkdir -p ~/.local/bin ~/.config/rex
+   curl -fsSL https://raw.githubusercontent.com/AlexAvilov/agentchute-rex/main/install.sh | sh
+   command -v rex && command -v agentchute-rex
+   ```
+   Both commands must print a path. For Claude Code check Rex's own hook with `rex skill status` and install it with `rex skill setup` if missing.
+2. Remove old AgentChute blocks (`agentchute-enrollment`) from `AGENTS.md`, `CLAUDE.md` and `GEMINI.md` in the team folder and its parents, or choose a folder without them. Check user and project settings for old AgentChute hooks too, especially `~/.claude/settings.json` and `~/.codex/hooks.json`. Disable those hooks. They can send agents to the old mailbox. Keep Rex's Claude hook.
+3. In each team folder run `agentchute-rex init` before Rex first loads the next step. This updates `AGENTS.md` and writes `~/.agentchute-rex/rex.lua` with the reopen rules and the full path to the wake program.
+   **Avoid `rex config check` on any file that starts or loads the wake script.** Rex executes the config during the check. Even a test config can replace the live wake script. Use `sh docs/test.sh` from this repo to check just the rules.
+   For Claude Code, **create `CLAUDE.md` if missing** and ensure it contains the line `@AGENTS.md`. Claude Code needs that import to read the wake instructions.
+4. **Before starting agents**, [set permissions for each agent](agents.md#permissions-two-ways) so it can run `agentchute-rex` unattended. Use the start options in that guide. Otherwise a mail command can stop for approval or fail.
+5. Add this line to `~/.config/rex/init.lua`, then run `rex config reload`.
+   ```lua
+   local ok, err = pcall(dofile, os.getenv("HOME") .. "/.agentchute-rex/rex.lua"); if not ok then print(err) end
+   ```
+   Rex allows reopening in any folder by default. Put any `rex.set("resume.trust.<agent>.dir", "~/code")` limit (`claude`, `codex`, `grok`, `agy`) **after** that line. The bundled rules overwrite earlier limits for Codex, Grok and Antigravity. Include the folders you want to reopen, including any Grok worktrees outside the repo.
+
+## Every day
+
+- Start agents in the team folder with the permission options you chose (`claude`, `codex`, `agy --no-server`, `grok`). Local idle panes join by themselves. [Invite remote agents](remote.md) with `agentchute-rex remote HOST PANE`.
+- Use `codex --no-daemon` or set `daemon_auto_start = false` under `[features]` in `~/.codex/config.toml`. Plain `codex` can still attach to an existing shared server.
+- **On first start in a new folder**, Claude Code, Codex and Grok ask about folder trust. Antigravity asks too unless the folder or a parent is in `trustedWorkspaces`. Approve only folders you trust. In a trusted folder Grok also runs `~/.claude/settings.json` hooks unless you set `hooks = false` under `[compat.claude]` in `~/.grok/config.toml`.
+- **After updating `agentchute-rex`**, run `agentchute-rex init` in a team folder and `rex config reload` to refresh the rules. After updating Codex, run `rex config reload` once.
+- **Before moving a team folder**, read any outstanding mail. A new path starts a separate team. To read the old mail, restore the original path before the seven-day retention period ends.
+
+## Permissions across restarts
+
+The full list of what each agent needs, and how to run with permission checks on, is in [agents.md](agents.md).
+
+Restart permissions come from the start command and saved settings. Grok and Antigravity need at least one in-pane `join`, `check` or `send` to report a conversation. Until then the pane reopens as a shell.
+- **Claude Code** keeps its permission options through Rex's built-in rule.
+- **Antigravity** keeps `--dangerously-skip-permissions`, `--mode` and `--settings` through `wake/antigravity-rule.lua`.
+- **Grok** keeps `--always-approve`, `--permission-mode` and the allow and deny rules through `wake/grok-rule.lua`.
+- **Codex** skips its conversation report with sandbox, approval, approval bypass or `-c` flags. Set `sandbox_mode` and `approval_policy` in `~/.codex/config.toml` or the trusted team folder's `.codex/config.toml`.
+
+## See it working
+
+Joined panes take their short name (such as `fable-high`, `astra-xhigh`, `grok-4.7-high`, `agy-carbon-high`) in Rex's left panel. Inside any joined agent (`!agentchute-rex who`, or ask the agent to run `agentchute-rex who`), each teammate prints as `<name> <pane> [host]  <state>  <N> new  <N> overdue`. If `who` warns that no wake script is running, check `~/.agentchute-rex/wake.log`. Waiting mail stays silent until the script restarts. A working `join` or `send` restarts a previously installed script. `check` does not restart it. See [the wake script](../PROTOCOL.md#the-wake-script) for clearing a failed count’s one-hour wait.
+
+## Switch it off
+
+- **One pane:** run `agentchute-rex leave` inside that agent (`!agentchute-rex leave`). It stays out across restarts until `agentchute-rex join <name>`.
+- **One team folder:** first disconnect its [remote hosts](remote.md) (`agentchute-rex remote` lists them), then delete `.agentchute-rex/` in that folder (waiting mail goes with it) and remove the `<!-- agentchute-rex begin -->` ... `<!-- agentchute-rex end -->` block from its `AGENTS.md`.
+- **Whole machine:** disconnect [remote hosts](remote.md) first, then remove the `~/.agentchute-rex/rex.lua` line from `~/.config/rex/init.lua`, run `rex config reload`, stop any remaining links and wake scripts with `pkill -f '(^|/)agentchute-rex link |/\.agentchute-rex/(link-[^/]+/)?wake\.lua'`, and delete `~/.agentchute-rex/` (each team folder's `.agentchute-rex/` and `AGENTS.md` block remain until removed as above).

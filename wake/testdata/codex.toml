@@ -1,0 +1,8 @@
+# For real-agents.sh: what the trial's Codex may do. As options on its command line these
+# would keep Codex from telling Rex its conversation.
+sandbox_mode = "workspace-write"
+approval_policy = "never"
+
+[features]
+memories = false
+daemon_auto_start = false
