@@ -12,7 +12,7 @@
 2. Take old AgentChute out of the team folder and every folder above it with `agentchute remove --control-repo FOLDER` ([how](../README.md#switching-from-agentchute)), or choose a folder without it. Check user settings for old AgentChute hooks too, especially `~/.claude/settings.json` and `~/.codex/hooks.json`: `agentchute uninstall` takes them out and leaves other programs' hooks, such as Rex's, alone.
 3. In each team folder run `agentchute-rex init` before Rex first loads the next step. This updates `AGENTS.md` and writes `~/.agentchute-rex/rex.lua` with the reopen rules and the full path to the wake program.
    **Avoid `rex config check` on any file that starts or loads the wake script.** Rex executes the config during the check. Even a test config can replace the live wake script. Use `sh docs/test.sh` from this repo to check just the rules.
-   For Claude Code, **create `CLAUDE.md` if missing** and ensure it contains the line `@AGENTS.md`. Claude Code needs that import to read the wake instructions.
+   For Claude Code, **create `CLAUDE.md` if missing** and ensure it contains the line `@AGENTS.md`. Without that import Claude Code may skip `AGENTS.md` whenever a `CLAUDE.md` exists in the folder or above it (your own `~/.claude/CLAUDE.md` does not count); `init` warns then.
 4. **Before starting agents**, [set permissions for each agent](agents.md#permissions-two-ways) so it can run `agentchute-rex` unattended. Use the start options in that guide. Otherwise a mail command can stop for approval or fail.
 5. Add this line to `~/.config/rex/init.lua`, then run `rex config reload`.
    ```lua

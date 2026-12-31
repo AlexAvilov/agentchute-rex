@@ -47,7 +47,7 @@ local ok, err = pcall(dofile, os.getenv("HOME") .. "/.agentchute-rex/rex.lua"); 
 Then start your agents in that folder. Four things to know before you do:
 
 - Each agent must be allowed to run `agentchute-rex` without asking you. [How to allow it](docs/agents.md#permissions-two-ways).
-- Claude Code reads `AGENTS.md` only if the folder's `CLAUDE.md` has the line `@AGENTS.md`.
+- For Claude Code, put the line `@AGENTS.md` in the folder's `CLAUDE.md`. By default Claude Code 2.1.277 and newer reads `AGENTS.md` by itself only if no `CLAUDE.md`, `.claude/CLAUDE.md` or `CLAUDE.local.md` exists in the folder or above it (your own `~/.claude/CLAUDE.md` does not count). `init` warns when it sees one in the way.
 - For Claude Code to come back after a restart, Rex's own hook must be installed: `rex skill setup`.
 - Start Codex as `codex --no-daemon` and Antigravity as `agy --no-server`, so each pane runs its own commands.
 
@@ -69,7 +69,7 @@ agentchute uninstall                      # last, the program itself
 
 If `agentchute` is not found, open a new terminal. `remove` and `uninstall` show their plan and ask first. `remove` stops the classic agents of that folder, `uninstall` all classic agents on this machine. Unread mail stays on disk. The dry run searches your home folder four levels deep; for a folder elsewhere, run `remove` with its path. Our install script takes a quicker look of its own and prints the `remove` line for up to 20 folders it finds.
 
-If you use Claude Code, check afterwards that the folder's `CLAUDE.md` exists and has the line `@AGENTS.md`: `remove` deletes the file when classic's text was all it held.
+If you use Claude Code, check afterwards that the folder has a `CLAUDE.md` with the line `@AGENTS.md`. `remove` deletes the file when classic's text was all it held, and with a `CLAUDE.md` that stays without that line Claude may skip `AGENTS.md`.
 
 [More about both commands](https://github.com/AlexAvilov/agentchute#uninstall).
 

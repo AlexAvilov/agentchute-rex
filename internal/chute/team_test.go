@@ -280,7 +280,7 @@ func TestInitWarnsAboutLinkedRulesAndChangedProgram(t *testing.T) {
 	f := newFixture(t)
 	link := filepath.Join(f.team, "CLAUDE.md")
 	target := filepath.Join(f.team, "old.md")
-	if err := os.WriteFile(target, []byte("<!-- agentchute-enrollment"), 0600); err != nil {
+	if err := os.WriteFile(target, []byte("notes\n  <!-- agentchute-enrollment v7 begin -->\r\nold\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Symlink(target, link); err != nil {
@@ -303,6 +303,129 @@ func TestInitWarnsAboutLinkedRulesAndChangedProgram(t *testing.T) {
 	if got := f.run("", "init"); strings.Contains(got, "wake program") {
 		t.Fatal(got)
 	}
+}
+
+func TestInitIgnoresQuotedMarkerAndWarnsForClaude(t *testing.T) {
+	f := newFixture(t)
+	write := func(path, text string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	initIn := func(dir string) string {
+		t.Helper()
+		t.Chdir(dir)
+		var warnings bytes.Buffer
+		app := f.app("", io.Discard)
+		app.Err = &warnings
+		if err := app.Run("init"); err != nil {
+			t.Fatal(err)
+		}
+		return warnings.String()
+	}
+	// A note that only quotes the old marker is not an old block.
+	write(filepath.Join(f.team, "GEMINI.md"), "The line `<!-- agentchute-enrollment v40 begin -->` is gone.\n<!-- agentchute-enrollment\n")
+	if got := initIn(f.team); got != "" {
+		t.Fatal(got)
+	}
+	write(filepath.Join(f.team, "GROK.md"), "<!-- agentchute-enrollment v41 begin -->\n")
+	contains(t, initIn(f.team), filepath.Join(f.team, "GROK.md"), "--control-repo FOLDER")
+	if err := os.Remove(filepath.Join(f.team, "GROK.md")); err != nil {
+		t.Fatal(err)
+	}
+	own := filepath.Join(f.team, "CLAUDE.md")
+	write(own, "house rules\n")
+	contains(t, initIn(f.team), "Claude Code reads", "may skip", "put the line @AGENTS.md in", own)
+	write(own, "house rules\n@AGENTS.md\n")
+	if got := initIn(f.team); got != "" {
+		t.Fatal(got)
+	}
+
+	warn := func(dir string) string {
+		t.Helper()
+		write(filepath.Join(dir, "AGENTS.md"), "")
+		var warnings bytes.Buffer
+		app := f.app("", io.Discard)
+		app.Err = &warnings
+		app.warnClaude(dir)
+		return warnings.String()
+	}
+	silent := func(dir string) {
+		t.Helper()
+		if got := warn(dir); got != "" {
+			t.Fatal(got)
+		}
+	}
+	// A parent's import brings in the parent's AGENTS.md, not this folder's.
+	child := filepath.Join(f.team, "a", "b")
+	contains(t, warn(child), own, filepath.Join(child, "CLAUDE.md"))
+	write(filepath.Join(child, "CLAUDE.local.md"), "@AGENTS.md\n")
+	silent(child)
+	// A parent may also name this folder's file.
+	other := filepath.Join(f.team, "c")
+	contains(t, warn(other), own)
+	write(own, "@c/AGENTS.md\n")
+	silent(other)
+
+	// With no CLAUDE.md here or above, Claude Code reads AGENTS.md by itself.
+	lone := t.TempDir()
+	silent(lone)
+	hidden := filepath.Join(lone, ".claude", "CLAUDE.md")
+	write(hidden, "rules\n")
+	contains(t, warn(lone), hidden, filepath.Join(lone, "CLAUDE.md"))
+	// A folder below sees the same file.
+	contains(t, warn(filepath.Join(lone, "sub")), hidden)
+	write(hidden, "@../AGENTS.md\n")
+	silent(lone)
+	if err := os.RemoveAll(filepath.Join(lone, ".claude")); err != nil {
+		t.Fatal(err)
+	}
+	// An import inside a code example is not an import.
+	write(filepath.Join(lone, "CLAUDE.md"), "Example:\n```\n@AGENTS.md\n```\n`@AGENTS.md`\n")
+	contains(t, warn(lone), "may skip")
+	for _, text := range []string{
+		"Run `echo @AGENTS.md here` first\n",
+		"``` `@AGENTS.md` ``` and `` @AGENTS.md ``\n",
+		"````md\n```\n@AGENTS.md\n```\n@AGENTS.md\n````\n",
+		"~~~\n```\n@AGENTS.md\n",
+	} {
+		write(filepath.Join(lone, "CLAUDE.md"), text)
+		contains(t, warn(lone), "may skip")
+	}
+	for _, text := range []string{
+		"see @./AGENTS.md\n",
+		"`code` then @AGENTS.md and a lone ` tick\r\n",
+		"```inline``` @AGENTS.md\n",
+		"```\nexample\n```\n\n@AGENTS.md\n",
+	} {
+		write(filepath.Join(lone, "CLAUDE.md"), text)
+		silent(lone)
+	}
+	// A parent may name a folder with a space in it.
+	spaced := filepath.Join(lone, "my team")
+	write(filepath.Join(lone, "CLAUDE.md"), "rules\n")
+	contains(t, warn(spaced), "may skip")
+	write(filepath.Join(lone, "CLAUDE.md"), "@my\\ team/AGENTS.md\n")
+	silent(spaced)
+	// CLAUDE.md may be a link to AGENTS.md.
+	if err := os.Remove(filepath.Join(lone, "CLAUDE.md")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("AGENTS.md", filepath.Join(lone, "CLAUDE.md")); err != nil {
+		t.Fatal(err)
+	}
+	silent(lone)
+
+	// The user's own ~/.claude/CLAUDE.md hides nothing, also for a team in the home folder.
+	write(filepath.Join(f.home, ".claude", "CLAUDE.md"), "mine\n")
+	silent(filepath.Join(f.home, "project"))
+	silent(f.home)
+	write(filepath.Join(f.home, "CLAUDE.md"), "mine\n")
+	contains(t, warn(filepath.Join(f.home, "project")), filepath.Join(f.home, "CLAUDE.md"))
 }
 
 func TestWhoAfterAgentQuits(t *testing.T) {
