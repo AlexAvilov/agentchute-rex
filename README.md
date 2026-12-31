@@ -25,6 +25,8 @@ No wrapper around the agents, no hooks of its own, and nothing for you to keep r
 
 ## Install
 
+Coming from AgentChute? Do [Switching from AgentChute](#switching-from-agentchute) first.
+
 You need [Rex](https://www.superlogical.com/rex) and at least one of the four agents, on macOS or Linux. Windows is not supported.
 
 ```sh
@@ -50,6 +52,26 @@ Then start your agents in that folder. Four things to know before you do:
 - Start Codex as `codex --no-daemon` and Antigravity as `agy --no-server`, so each pane runs its own commands.
 
 The full steps are in [docs/install.md](docs/install.md).
+
+## Switching from AgentChute
+
+Take classic [AgentChute](https://github.com/AlexAvilov/agentchute) out before you run `agentchute-rex init`. It wakes agents with the same `[agentchute] check inbox` line, but its instructions send them to its own inbox. Agents also read the instructions in the folders above, so clean those too.
+
+In a normal terminal, not inside an agent:
+
+```sh
+# first classic 1.9.3 or newer: older ones cannot remove themselves. Ignore its advice to run "agentchute setup"
+curl -fsSL https://raw.githubusercontent.com/AlexAvilov/agentchute/main/install.sh | sh -s -- --no-setup
+agentchute uninstall --dry-run            # changes nothing, shows which folders have it
+agentchute remove --control-repo FOLDER   # once for each of those folders
+agentchute uninstall                      # last, the program itself
+```
+
+If `agentchute` is not found, open a new terminal. `remove` and `uninstall` show their plan and ask first. `remove` stops the classic agents of that folder, `uninstall` all classic agents on this machine. Unread mail stays on disk. The dry run searches your home folder four levels deep; for a folder elsewhere, run `remove` with its path. Our install script takes a quicker look of its own and prints the `remove` line for up to 20 folders it finds.
+
+If you use Claude Code, check afterwards that the folder's `CLAUDE.md` exists and has the line `@AGENTS.md`: `remove` deletes the file when classic's text was all it held.
+
+[More about both commands](https://github.com/AlexAvilov/agentchute#uninstall).
 
 ## Read more
 

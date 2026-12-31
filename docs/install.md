@@ -9,7 +9,7 @@
    command -v rex && command -v agentchute-rex
    ```
    Both commands must print a path. For Claude Code check Rex's own hook with `rex skill status` and install it with `rex skill setup` if missing.
-2. Remove old AgentChute blocks (`agentchute-enrollment`) from `AGENTS.md`, `CLAUDE.md` and `GEMINI.md` in the team folder and its parents, or choose a folder without them. Check user and project settings for old AgentChute hooks too, especially `~/.claude/settings.json` and `~/.codex/hooks.json`. Disable those hooks. They can send agents to the old mailbox. Keep Rex's Claude hook.
+2. Take old AgentChute out of the team folder and every folder above it with `agentchute remove --control-repo FOLDER` ([how](../README.md#switching-from-agentchute)), or choose a folder without it. Check user settings for old AgentChute hooks too, especially `~/.claude/settings.json` and `~/.codex/hooks.json`: `agentchute uninstall` takes them out and leaves other programs' hooks, such as Rex's, alone.
 3. In each team folder run `agentchute-rex init` before Rex first loads the next step. This updates `AGENTS.md` and writes `~/.agentchute-rex/rex.lua` with the reopen rules and the full path to the wake program.
    **Avoid `rex config check` on any file that starts or loads the wake script.** Rex executes the config during the check. Even a test config can replace the live wake script. Use `sh docs/test.sh` from this repo to check just the rules.
    For Claude Code, **create `CLAUDE.md` if missing** and ensure it contains the line `@AGENTS.md`. Claude Code needs that import to read the wake instructions.

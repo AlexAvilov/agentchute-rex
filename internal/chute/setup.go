@@ -116,7 +116,7 @@ func (a App) warnOldRules(dir string) {
 				continue
 			}
 			if data, err := os.ReadFile(path); err == nil && strings.Contains(string(data), "<!-- agentchute-enrollment") {
-				fmt.Fprintf(a.Err, "Warning: old AgentChute instructions in %q use the same wake line and may check the wrong inbox.\n", path)
+				fmt.Fprintf(a.Err, "Warning: old AgentChute instructions in %q use the same wake line and may check the wrong inbox. Take them out with: agentchute remove --control-repo %q (needs AgentChute 1.9.3 or newer)\n", path, dir)
 				return
 			}
 		}
