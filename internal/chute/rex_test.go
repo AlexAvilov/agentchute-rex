@@ -331,8 +331,12 @@ func TestRejectNestedAgents(t *testing.T) {
 		{"sh", "sh", "codex.js", true},
 	} {
 		path := filepath.Join(dir, test.name)
-		if err := os.WriteFile(path, binary, 0700); err != nil {
-			t.Fatal(err)
+		// Each copy is written once: Linux refuses to open a program for writing while it
+		// runs, and for a moment after it ended.
+		if _, err := os.Lstat(path); err != nil {
+			if err := os.WriteFile(path, binary, 0700); err != nil {
+				t.Fatal(err)
+			}
 		}
 		script := filepath.Join(dir, test.script)
 		cmd := exec.Command(path, "-test.run=^TestRejectNestedAgents$", script)

@@ -120,14 +120,21 @@ func init() {
 	if !isShell && os.Args[1] != launcher {
 		return
 	}
-	// The program gets its three standard files and nothing else.
+	// Shell passes a pipe as file 3 and the input as file 4. On Linux the Go runtime may have
+	// opened a file of its own as 3 (cpu.max of the control group), so file 3 has to be a pipe.
 	for fd := 3; fd <= 4; fd++ {
-		if err := syscall.Fstat(fd, new(syscall.Stat_t)); err != nil {
+		var st syscall.Stat_t
+		err := syscall.Fstat(fd, &st)
+		if err == nil && fd == 3 && st.Mode&syscall.S_IFMT != syscall.S_IFIFO {
+			err = errors.New("not the pipe that Shell passes")
+		}
+		if err != nil {
 			fmt.Fprintf(os.Stderr, "ptytest: file %d: %v\n", fd, err)
 			os.Exit(1)
 		}
 		syscall.CloseOnExec(fd)
 	}
+	// The program gets its three standard files and nothing else.
 	report, input := os.NewFile(3, "report"), os.NewFile(4, "input")
 	if !isShell {
 		next := exec.Command(os.Args[0], append([]string{shell + strconv.Itoa(os.Getpid())}, os.Args[2:]...)...)
