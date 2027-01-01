@@ -18,14 +18,14 @@
    ```lua
    local ok, err = pcall(dofile, os.getenv("HOME") .. "/.agentchute-rex/rex.lua"); if not ok then print(err) end
    ```
-   Rex allows reopening in any folder by default. Put any `rex.set("resume.trust.<agent>.dir", "~/code")` limit (`claude`, `codex`, `grok`, `agy`) **after** that line. The bundled rules overwrite earlier limits for Codex, Grok and Antigravity. Include the folders you want to reopen, including any Grok worktrees outside the repo.
+   Never add lines to `~/.agentchute-rex/rex.lua`: `init`, and `update` when it refreshes the file, replace it whole, so added lines are lost. Put your own lines in `~/.config/rex/init.lua` after the line that loads `rex.lua`. Rex allows reopening in any folder by default. Put any `rex.set("resume.trust.<agent>.dir", "~/code")` limit (`claude`, `codex`, `grok`, `agy`) **after** that line. The bundled rules overwrite earlier limits for Codex, Grok and Antigravity. Include the folders you want to reopen, including any Grok worktrees outside the repo.
 
 ## Every day
 
 - Start agents in the team folder with the permission options you chose (`claude`, `codex`, `agy --no-server`, `grok`). Local idle panes join by themselves. [Invite remote agents](remote.md) with `agentchute-rex remote HOST PANE`.
 - Use `codex --no-daemon` or set `daemon_auto_start = false` under `[features]` in `~/.codex/config.toml`. Plain `codex` can still attach to an existing shared server.
 - **On first start in a new folder**, Claude Code, Codex and Grok ask about folder trust. Antigravity asks too unless the folder or a parent is in `trustedWorkspaces`. Approve only folders you trust. In a trusted folder Grok also runs `~/.claude/settings.json` hooks unless you set `hooks = false` under `[compat.claude]` in `~/.grok/config.toml`.
-- **After updating `agentchute-rex`**, run `agentchute-rex init` in a team folder and `rex config reload` to refresh the rules. After updating Codex, run `rex config reload` once.
+- **To update `agentchute-rex`**, run `agentchute-rex update` yourself in a Rex shell pane and type `yes`. It updates the program, `rex.lua`, each active team folder (skipping any team you switched off) and a running wake script, and tells you when `rex config reload` is needed; running agents keep their old instructions until restarted. Without GitHub, or after installing an older release with `curl -fsSL https://raw.githubusercontent.com/AlexAvilov/agentchute-rex/main/install.sh | AGENTCHUTE_REX_VERSION=vX.Y.Z sh`, run `agentchute-rex init` in each team folder and `rex config reload`. After updating Codex, run `rex config reload` once.
 - **Before moving a team folder**, read any outstanding mail. A new path starts a separate team. To read the old mail, restore the original path before the seven-day retention period ends.
 
 ## Permissions across restarts

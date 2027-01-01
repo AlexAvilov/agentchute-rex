@@ -409,9 +409,17 @@ func TestRemoteWaiter(t *testing.T) {
 	dir := mustGlob(t, home.home+"/link-*")[0]
 	home.until("first host watcher", func() bool { return strings.HasPrefix(readText(dir+"/wake.log"), "watching ") })
 	first := readText(dir + "/wake.token")
-	// A local waiter carries its own arguments. A host watcher inheriting
-	// that marker would silently start as a local watcher and try to adopt.
+	// A local waiter replaces only the local watcher. A top-level wake
+	// also refreshes the host watcher, which must keep its host argument.
 	t.Setenv(waiterID, "tMARK")
+	home.command("wake")
+	home.until("local waiter", func() bool {
+		return strings.HasPrefix(readText(home.home+"/wake.log"), "watching tMARK ")
+	})
+	if readText(dir+"/wake.token") != first {
+		t.Fatal("local waiter replaced the host watcher")
+	}
+	t.Setenv(waiterID, "")
 	home.command("wake")
 	home.until("replacement host watcher", func() bool {
 		id := readText(dir + "/wake.token")

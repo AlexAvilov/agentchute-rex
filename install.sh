@@ -222,7 +222,7 @@ Next:
   2. Add this line to ~/.config/rex/init.lua, then run:  rex config reload
      local ok, err = pcall(dofile, os.getenv("HOME") .. "/.agentchute-rex/rex.lua"); if not ok then print(err) end
   3. Allow your agents to run agentchute-rex, then start them in that folder.
-After an update, run agentchute-rex init in a team folder and rex config reload again.
+Later, update with: agentchute-rex update
 Details: https://github.com/AlexAvilov/agentchute-rex#install
 NEXT
 }

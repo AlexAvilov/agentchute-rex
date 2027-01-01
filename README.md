@@ -51,7 +51,7 @@ Then start your agents in that folder. Four things to know before you do:
 - For Claude Code to come back after a restart, Rex's own hook must be installed: `rex skill setup`.
 - Start Codex as `codex --no-daemon` and Antigravity as `agy --no-server`, so each pane runs its own commands.
 
-The full steps are in [docs/install.md](docs/install.md).
+Later, run `agentchute-rex update` yourself in a Rex shell pane to install the newest release and refresh your team folders and `rex.lua`. The full steps are in [docs/install.md](docs/install.md).
 
 ## Switching from AgentChute
 

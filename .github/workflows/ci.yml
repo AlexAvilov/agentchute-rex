@@ -19,7 +19,7 @@ jobs:
           go-version-file: go.mod
       - name: gofmt
         run: |
-          out=$(gofmt -l main.go internal wake)
+          out=$(gofmt -l *.go internal wake testdata)
           if [ -n "$out" ]; then
             echo "files needing gofmt:"
             echo "$out"
@@ -37,3 +37,28 @@ jobs:
         run: go test ./...
       - name: install script syntax
         run: sh -n install.sh
+
+  # The release also holds two Linux programs. Terminals, locks and processes differ there.
+  linux:
+    name: vet and test on ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    env:
+      CGO_ENABLED: 0
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: system
+        run: uname -sm && go version && id -u && ps --version
+      - name: go vet
+        run: go vet ./...
+      - name: go test
+        run: go test -count=1 -v ./...
+      # These depend on the order in which processes start and end, so they run more often.
+      - name: the tests of update again
+        run: go test -count=3 -run Update ./...

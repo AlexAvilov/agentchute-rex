@@ -1,6 +1,8 @@
 package chute
 
 import (
+	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -58,20 +60,29 @@ func (a App) setup(dir string) error {
 			return err
 		}
 		config := filepath.Join(a.Home, "rex.lua")
-		wake := fmt.Sprintf("rex.exec({ %s, \"wake\" })", luaString(program))
+		wake := wakeLine(program)
 		changed := false
+		var old []byte
 		if info, err := os.Lstat(config); err == nil && info.Mode().IsRegular() {
-			old, err := os.ReadFile(config)
+			old, err = os.ReadFile(config)
 			if err != nil {
 				return err
 			}
 			for line := range strings.SplitSeq(string(old), "\n") {
-				if strings.HasPrefix(line, "rex.exec({ ") && strings.HasSuffix(line, `, "wake" })`) {
+				if strings.HasPrefix(line, wakePrefix) && strings.HasSuffix(line, wakeSuffix) {
 					changed = line != wake
 				}
 			}
 		}
-		if err := replace(config, []byte(wake+"\n"+a.Rules+"\n"), 0600); err != nil {
+		next := renderConfig(program, a.Rules)
+		// Rex has to load a changed file. Remember that before writing it,
+		// so a kill between the two costs a needless reminder, not a lost one.
+		if !bytes.Equal(old, next) {
+			if err := markReload(a.Home); err != nil {
+				return err
+			}
+		}
+		if err := replace(config, next, 0600); err != nil {
 			return err
 		}
 		if changed {
@@ -131,16 +142,23 @@ func readRules(path string) (text string, ok bool) {
 }
 
 func (a App) warnOldRules(dir string) {
+	if _, text := oldRulesWarning(dir); text != "" {
+		fmt.Fprint(a.Err, text)
+	}
+}
+
+// oldRulesWarning names the file that holds old AgentChute instructions for
+// dir, and the warning about it. Both are empty when there is none.
+func oldRulesWarning(dir string) (source, text string) {
 	for ; ; dir = filepath.Dir(dir) {
 		for _, name := range []string{"AGENTS.md", "CLAUDE.md", "GEMINI.md", "CODEX.md", "GROK.md"} {
 			path := filepath.Join(dir, name)
 			if text, ok := readRules(path); ok && oldBlock.MatchString(text) {
-				fmt.Fprintf(a.Err, "Warning: old AgentChute instructions in %q use the same wake line and may check the wrong inbox. Take them out of that folder with: agentchute remove --control-repo FOLDER (needs AgentChute 1.9.3 or newer)\n", path)
-				return
+				return path, fmt.Sprintf("Warning: old AgentChute instructions in %q use the same wake line and may check the wrong inbox. Take them out of that folder with: agentchute remove --control-repo FOLDER (needs AgentChute 1.9.3 or newer)\n", path)
 			}
 		}
 		if dir == filepath.Dir(dir) {
-			return
+			return "", ""
 		}
 	}
 }
@@ -266,9 +284,17 @@ func imports(file, text string, target os.FileInfo) bool {
 // this folder's AGENTS.md or Claude never sees the wake instructions. This
 // looks one import deep and cannot see Claude's settings, so it says "may".
 func (a App) warnClaude(dir string) {
+	if _, text := claudeWarning(dir); text != "" {
+		fmt.Fprint(a.Err, text)
+	}
+}
+
+// claudeWarning names the Claude file that hides dir's AGENTS.md, and the
+// warning about it. Both are empty when there is none.
+func claudeWarning(dir string) (source, text string) {
 	target, err := os.Stat(filepath.Join(dir, "AGENTS.md"))
 	if err != nil {
-		return
+		return "", ""
 	}
 	var home os.FileInfo
 	if path, err := os.UserHomeDir(); err == nil {
@@ -289,19 +315,20 @@ func (a App) warnClaude(dir string) {
 				continue
 			}
 			if info, err := os.Stat(path); err == nil && os.SameFile(info, target) {
-				return
+				return "", ""
 			}
 			if imports(path, text, target) {
-				return
+				return "", ""
 			}
 			if seen == "" {
 				seen = path
 			}
 		}
 	}
-	if seen != "" {
-		fmt.Fprintf(a.Err, "Warning: Claude Code reads %q and may skip this folder's AGENTS.md. For a sure setup, put the line @AGENTS.md in %q.\n", seen, filepath.Join(dir, "CLAUDE.md"))
+	if seen == "" {
+		return "", ""
 	}
+	return seen, fmt.Sprintf("Warning: Claude Code reads %q and may skip this folder's AGENTS.md. For a sure setup, put the line @AGENTS.md in %q.\n", seen, filepath.Join(dir, "CLAUDE.md"))
 }
 
 func checkTeam(root string) error {
@@ -396,30 +423,55 @@ func (a App) writeBlock(dir string) (string, error) {
 		return "", err
 	}
 
-	newline := "\n"
-	if strings.Contains(text, "\r\n") {
-		newline = "\r\n"
-	}
-	block := strings.ReplaceAll(strings.TrimSpace(a.Instructions), "\r\n", "\n")
-	if !strings.HasPrefix(block, begin+"\n") || !strings.HasSuffix(block, "\n"+end) {
-		return "", fmt.Errorf("missing AgentChute markers in enrollment text")
-	}
-	block = strings.ReplaceAll(block, "\n", newline)
-	start, finish := strings.Index(text, begin), strings.Index(text, end)
-	switch {
-	case start == -1 && finish == -1:
-		if text != "" && !strings.HasSuffix(text, "\n") {
-			text += newline
-		}
-		text += block + newline
-	case start >= 0 && finish > start && strings.Count(text, begin) == 1 && strings.Count(text, end) == 1:
-		finish += len(end)
-		if text[start:finish] == block {
-			return "Checked", nil
-		}
-		text = text[:start] + block + text[finish:]
-	default:
+	text, changed, err := renderBlock(text, a.Instructions, true)
+	if errors.Is(err, errBrokenBlock) {
 		return "", fmt.Errorf("%s has broken or duplicate AgentChute markers", path)
 	}
+	if err != nil {
+		return "", err
+	}
+	if !changed {
+		return "Checked", nil
+	}
 	return "Updated", replace(path, []byte(text), mode)
+}
+
+var (
+	errNoBlock     = errors.New("no AgentChute block")
+	errBrokenBlock = errors.New("broken or duplicate AgentChute markers")
+)
+
+// renderBlock returns the text of an AGENTS.md with the instruction block
+// of this program in it, and whether that differs from prior. It keeps the
+// file's line endings and everything around the block. With allowInsert a
+// file without a block gets one at its end; without, that is errNoBlock.
+func renderBlock(prior, instructions string, allowInsert bool) (text string, changed bool, err error) {
+	newline := "\n"
+	if strings.Contains(prior, "\r\n") {
+		newline = "\r\n"
+	}
+	block := strings.ReplaceAll(strings.TrimSpace(instructions), "\r\n", "\n")
+	if !strings.HasPrefix(block, begin+"\n") || !strings.HasSuffix(block, "\n"+end) {
+		return "", false, fmt.Errorf("missing AgentChute markers in enrollment text")
+	}
+	block = strings.ReplaceAll(block, "\n", newline)
+	start, finish := strings.Index(prior, begin), strings.Index(prior, end)
+	switch {
+	case start == -1 && finish == -1:
+		if !allowInsert {
+			return "", false, errNoBlock
+		}
+		if prior != "" && !strings.HasSuffix(prior, "\n") {
+			prior += newline
+		}
+		return prior + block + newline, true, nil
+	case start >= 0 && finish > start && strings.Count(prior, begin) == 1 && strings.Count(prior, end) == 1:
+		finish += len(end)
+		if prior[start:finish] == block {
+			return prior, false, nil
+		}
+		return prior[:start] + block + prior[finish:], true, nil
+	default:
+		return "", false, errBrokenBlock
+	}
 }

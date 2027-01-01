@@ -79,19 +79,7 @@ func Start(home, program string, replace bool, args ...string) error {
 			break
 		}
 		if replace {
-			if err := s.background(program, args); err != nil || fromConfig {
-				return err
-			}
-			// The running script checks for a successor every five seconds.
-			// Only an interactive replacement waits for that poll and startup.
-			limit = time.Now().Add(10 * time.Second)
-			for !s.watching(s.id) {
-				if time.Now().After(limit) {
-					return errors.New("the new wake script waits for the one before to end, see " + s.file("wake.log"))
-				}
-				time.Sleep(20 * time.Millisecond)
-			}
-			return nil
+			return s.replace(context.Background(), program, args, fromConfig)
 		}
 		// A concurrent who briefly holds a shared lock. A stale log line
 		// counts only while an exclusive holder prevents a shared probe.
@@ -283,7 +271,7 @@ func FindRex() (string, error) {
 // rexParent is Rex as it was started, by path or by name, when its config or a script in it
 // runs us.
 func rexParent() string {
-	out, _ := exec.Command("/bin/ps", "-o", "comm=", "-p", strconv.Itoa(os.Getppid())).Output()
+	out, _ := exec.Command("/bin/ps", "-ww", "-o", "comm=", "-p", strconv.Itoa(os.Getppid())).Output()
 	if caller := strings.TrimSpace(string(out)); filepath.Base(caller) == "rex" {
 		return caller
 	}

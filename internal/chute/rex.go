@@ -261,23 +261,30 @@ func (a *Agent) startFlags(args []string) {
 
 var errNoAgent = errors.New("no foreground agent")
 
-func (c Client) Caller(pane string, adopt bool) (Agent, error) {
+func (c Client) paneProcess(pane string) (process, []process, error) {
 	var result struct {
 		Foreground process
 		Ancestors  []process
 	}
 	if err := c.run(&result, "block", "call", "-s", pane, "-b", pane, "process"); err != nil {
 		if strings.Contains(err.Error(), "target not found") || strings.Contains(err.Error(), "no open block has ID") {
-			return Agent{}, fmt.Errorf("pane not found: %s", pane)
+			return process{}, nil, fmt.Errorf("pane not found: %s", pane)
 		}
+		return process{}, nil, err
+	}
+	return result.Foreground, result.Ancestors, nil
+}
+
+func (c Client) Caller(pane string, adopt bool) (Agent, error) {
+	fg, ancestors, err := c.paneProcess(pane)
+	if err != nil {
 		return Agent{}, err
 	}
-	fg := result.Foreground
 	agent := Agent{Program: fg.provider(), Dir: fg.Cwd, Cwd: fg.Cwd, PID: fg.PID}
 	if agent.Program == "" || fg.PID <= 1 {
 		return Agent{}, fmt.Errorf("%w in %s", errNoAgent, pane)
 	}
-	for _, p := range result.Ancestors {
+	for _, p := range ancestors {
 		switch strings.TrimPrefix(filepath.Base(p.Name), "-") {
 		case "sh", "zsh", "bash", "fish", "dash", "ksh", "nu":
 			agent.Dir = p.Cwd
@@ -444,7 +451,11 @@ func verifyCaller(pid, foreground int) error {
 }
 
 func nestedAgent(command string, argv []string) bool {
-	if program(command) != "" || (len(argv) != 0 && program(argv[0]) != "") {
+	return agentCommand(command, argv, program)
+}
+
+func agentCommand(command string, argv []string, identify func(string) string) bool {
+	if identify(command) != "" || (len(argv) != 0 && identify(argv[0]) != "") {
 		return true
 	}
 	runtime := filepath.Base(command)
@@ -462,7 +473,7 @@ func nestedAgent(command string, argv []string) bool {
 		if rest, ok := strings.CutPrefix(strings.TrimPrefix(path, "npm:"), pkg); ok {
 			return rest == "" || strings.HasPrefix(rest, "@") || strings.HasPrefix(rest, "/")
 		}
-		return program(path) != "" || strings.Contains(path, "/"+pkg+"/")
+		return identify(path) != "" || strings.Contains(path, "/"+pkg+"/")
 	}
 	// Inspect modules that run before the entry point and the entry point
 	// itself. Everything following it belongs to that script.

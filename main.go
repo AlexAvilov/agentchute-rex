@@ -40,6 +40,7 @@ func main() {
 		}
 	}
 	app := chute.App{
+		Version:      version,
 		Home:         os.Getenv("AGENTCHUTE_REX_HOME"),
 		Pane:         os.Getenv("REX_BLOCK"),
 		Rex:          chute.Client{Server: server},

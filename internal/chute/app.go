@@ -8,9 +8,12 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/AlexAvilov/agentchute-rex/wake"
 )
 
 type App struct {
+	Version                         string
 	Home, Pane, Instructions, Rules string
 	Out, Err                        io.Writer
 	Rex                             Rex
@@ -26,6 +29,7 @@ type App struct {
 
 const usage = `usage: agentchute-rex COMMAND
   init                                        set up this folder
+  update                                      get the newest release (run it yourself in a Rex pane)
   join [name]                                 join, or name this pane
   leave                                       opt out until an explicit named join
   send --to NAME|PANE [--ask] [--reply-by 30m] (--body TEXT | --body-file FILE)
@@ -40,6 +44,7 @@ const usage = `usage: agentchute-rex COMMAND
   send --retry ID <original send options>     retry an uncertain remote send`
 
 func (a App) Run(args ...string) error {
+	began := time.Now()
 	if len(args) == 0 {
 		return errors.New(usage)
 	}
@@ -54,6 +59,9 @@ func (a App) Run(args ...string) error {
 			return err
 		}
 		a.Home = filepath.Join(home, folder)
+	}
+	if cmd == "update" || cmd == "refresh" {
+		return a.runUpdate(cmd, args)
 	}
 	if cmd == "init" {
 		if len(args) != 0 {
@@ -146,7 +154,16 @@ func (a App) Run(args ...string) error {
 		if err := privateDir(a.Home); err != nil {
 			return err
 		}
-		a.startLinks(true)
+		// A takeover waiter only replaces the local script. In particular,
+		// an update must not restart a stopped link and contact its host.
+		if !wake.IsWaiter() {
+			if wake.FromConfig() {
+				if err := acknowledgeReload(a.Home, began); err != nil {
+					fmt.Fprintln(a.Err, "Could not clear the reload reminder:", err)
+				}
+			}
+			a.startLinks(true)
+		}
 		return a.startWake(true)
 	}
 	// The conversation can change in place. Never pass the terminal token to subprocesses.
@@ -493,7 +510,7 @@ func (a App) left(team string) error {
 	return err
 }
 
-// Only the wake command replaces a script that runs.
+// Join and send leave a running script alone. The wake command replaces it.
 func (a App) startWake(replace bool) error {
 	if a.Wake == nil {
 		return errors.New("wake unavailable")
